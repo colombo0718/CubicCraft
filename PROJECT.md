@@ -29,7 +29,8 @@ craftData.js        3D 機體資料
 routeData.js        3D 賽道資料
 2D/
   index.html        COC2D 主版（Konva.js 渲染 + Worker 物理 + RR 協定）
-  physics.worker.js 物理 Worker（手搓剛體，100% 離線，無外部依賴）
+  physics.worker.js 物理 Worker（Rapier2D，module worker；本機 vendor，不走 CDN）
+  vendor/           rapier2d-compat 0.21.0（Apache-2.0，wasm 內嵌）
   CraftData.js      2D 機體資料（kernal / double / fighter）
   codecraft.html    （舊版，備存）
 tools/              Playwright 自動化腳本（record_cc2d / record_rr / check_flicker）
@@ -43,7 +44,9 @@ manuscript/         2016 年原始設計手稿（11 張 JPG + 對應 MD）
 ## 2D 版物理架構
 
 ### 執行緒架構
-物理跑在 **Web Worker**（`physics.worker.js`），與主執行緒完全隔離。
+物理跑在 **Web Worker**（`physics.worker.js`，2026-11-27 起由手搓剛體換成 Rapier2D），與主執行緒完全隔離。
+- 質量/質心/慣量仍由方塊幾何算出後直接指定給剛體；rotation / rotaVelo 對外維持「度」、連續累加（不繞回）。
+- Rapier 是 f32：Worker 以 4096 為單位做原點重置（f64 offset），遠距離精度不流失。日後加碰撞時要連同世界一起平移。
 - 主執行緒：Konva 渲染 + RR postMessage + 鍵盤輸入
 - Worker：剛體積分，由 rAF loop 每幀送 `{type:'step'}` 驅動（60Hz，`FIXED_DT=1/60`）
 - Worker → 主執行緒：每幀回傳 `{type:'state', x, y, vx, vy, rotation, ...}`
