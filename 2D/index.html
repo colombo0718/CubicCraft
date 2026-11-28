@@ -63,6 +63,41 @@
       #menu-panel[hidden]{ display: none; }
       #menu-panel .m-title{ color: #0aa; margin-top: .4em; letter-spacing: .1em; }
       #menu-panel .m-note{ color: #0aa; font-size: .9em; }
+
+      #keypad{
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        padding: .4em .6em .6em;
+        font-family: monospace;
+        font-size: .85em;
+        color: #0ff;
+        background-color: rgba(0,17,17,0.75);
+        border: 1px solid #0ff;
+        border-radius: 4px;
+        user-select: none;
+      }
+      #keypad .m-title{ color: #0aa; letter-spacing: .1em; margin-bottom: .4em; }
+      #keypad-keys{ position: relative; }
+      .kkey{
+        position: absolute;
+        box-sizing: border-box;
+        width: 46px; height: 46px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        border: 1px solid #0ff;
+        border-radius: 4px;
+        background-color: rgba(0,40,40,0.8);
+        cursor: pointer;
+        touch-action: none;
+      }
+      .kkey b{ font-size: 1.3em; line-height: 1; }
+      .kkey small{ font-size: .7em; color: #0aa; margin-top: 2px; }
+      .kkey.down{
+        background-color: #0ff;
+        color: #001111;
+        box-shadow: 0 0 10px #0ff;
+      }
+      .kkey.down small{ color: #004444; }
     </style>
   </head>
   <body>
@@ -80,10 +115,13 @@
         <div id="menu-craft-info" class="m-note"></div>
         <div class="m-title">ROUTE</div>
         <div id="menu-routes"></div>
-        <div class="m-title">KEYS</div>
-        <div id="menu-keys" class="m-note"></div>
         <button id="menu-restart">↻ Restart</button>
       </div>
+    </div>
+
+    <div id="keypad">
+      <div class="m-title">KEYS</div>
+      <div id="keypad-keys"></div>
     </div>
 
     <script> 
@@ -277,8 +315,14 @@
           var dx=craft.x()-runway.checkpoint[i].x()
           var dy=craft.y()-runway.checkpoint[i].y()
           var posGap=Math.sqrt(dx*dx+dy*dy)
-          var facGap=runway.checkpoint[i].fac-craft.fac
-          var vagGap=runway.checkpoint[i].vag-craft.vag
+          // 角度差取絕對值並折回 0~180°（craft.fac 是連續累加的角度，不會繞回）
+          var angGap=function(a,b){
+            var d=(a-b)%360
+            if(d>180) d-=360; else if(d<-180) d+=360
+            return Math.abs(d)
+          }
+          var facGap=angGap(runway.checkpoint[i].fac,craft.fac)
+          var vagGap=angGap(runway.checkpoint[i].vag,craft.vag)
           if(posGap>3*err){return false}
 
           switch(runway.checkpoint[i].ord){
@@ -499,6 +543,9 @@
           craft.jet(n, state[n])
         }
         physicsWorker.postMessage({type:'setEngines', engines:state})
+        if(!game.rr.active){
+          for(var kk in game.keypadEls) game.keypadEls[kk].classList.toggle('down', !!UI.isPress(kk))
+        }
       }
 
       game.init()
@@ -634,7 +681,6 @@
         var elCrafts = document.getElementById('menu-crafts')
         var elRoutes = document.getElementById('menu-routes')
         var elInfo   = document.getElementById('menu-craft-info')
-        var elKeys   = document.getElementById('menu-keys')
 
         // 非 RR 的重來：Worker 歸零 + 視覺歸零；ack 前忽略舊的 state
         game.resetRun = function(){
@@ -691,9 +737,51 @@
           fillButtons(elCrafts, Object.keys(CRAFTS), game.craftName, game.switchCraft)
           fillButtons(elRoutes, Object.keys(ROUTES), game.routeName, game.switchRoute)
           elInfo.textContent = 'mass '+craft.mass+' · engines '+craft.engineNames.length
+            + (game.craftName === 'kernal' ? '' : ' · 鍵位暫定')
+          game.keypadRefresh()
+        }
+
+        // 左下角按鍵面板：只列出目前機體有用到的鍵，相對位置照鍵盤排列，按下時變色。
+        // 也可以用滑鼠 / 觸控按（寫進 UI.keyState，與實體鍵盤同一條路）。
+        var KB_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl;', 'zxcvbnm,./']
+        var KB_OFFSET = [0, 0.5, 0.75, 1.25] // 每列相對數字列的錯位（以一個鍵寬為單位）
+        var KEY_UNIT = 50                    // 鍵距（46px 鍵 + 4px 間隙）
+        var elPad = document.getElementById('keypad-keys')
+
+        game.keypadRefresh = function(){
           var map = DEFAULT_KEYS[game.craftName]
-          elKeys.textContent = Object.keys(map).map(function(k){ return k.toUpperCase()+'→'+map[k] }).join('  ')
-            + (game.craftName === 'kernal' ? '' : '  (暫定鍵位)')
+          var items = [], extra = 0
+          Object.keys(map).forEach(function(k){
+            var r = -1, c = -1
+            for(var i=0;i<KB_ROWS.length;i++){
+              var j = KB_ROWS[i].indexOf(k)
+              if(j >= 0){ r = i; c = j; break }
+            }
+            // 不在三排字母/數字內的鍵，排到最下面一列
+            items.push(r >= 0 ? { k:k, x:KB_OFFSET[r]+c, y:r } : { k:k, x:extra++, y:KB_ROWS.length })
+          })
+          var minX = Math.min.apply(null, items.map(function(t){ return t.x }))
+          var maxX = Math.max.apply(null, items.map(function(t){ return t.x }))
+          var minY = Math.min.apply(null, items.map(function(t){ return t.y }))
+          var maxY = Math.max.apply(null, items.map(function(t){ return t.y }))
+          elPad.innerHTML = ''
+          elPad.style.width  = ((maxX-minX)*KEY_UNIT + 46) + 'px'
+          elPad.style.height = ((maxY-minY)*KEY_UNIT + 46) + 'px'
+          game.keypadEls = {}
+          items.forEach(function(t){
+            var el = document.createElement('div')
+            el.className = 'kkey'
+            el.style.left = ((t.x-minX)*KEY_UNIT) + 'px'
+            el.style.top  = ((t.y-minY)*KEY_UNIT) + 'px'
+            var b = document.createElement('b');     b.textContent = t.k.toUpperCase()
+            var s = document.createElement('small'); s.textContent = map[t.k]
+            el.appendChild(b); el.appendChild(s)
+            el.addEventListener('pointerdown', function(e){ UI.keyState[t.k] = true; el.setPointerCapture(e.pointerId) })
+            el.addEventListener('pointerup',     function(){ UI.keyState[t.k] = false })
+            el.addEventListener('pointercancel', function(){ UI.keyState[t.k] = false })
+            elPad.appendChild(el)
+            game.keypadEls[t.k] = el
+          })
         }
 
         game.menuToggle = function(){
@@ -703,6 +791,7 @@
         game.menuHide = function(){
           elPanel.hidden = true
           document.getElementById('menu').style.display = 'none'
+          document.getElementById('keypad').style.display = 'none' // RR 期間不是鍵盤在控制
         }
 
         document.getElementById('menu-toggle').onclick = function(){ game.menuToggle(); this.blur() }
