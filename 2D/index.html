@@ -552,13 +552,14 @@
           //   field.rotation(field.rotation()-eve.movementX/10)
           // }  
         }
+        // 縮放：每格滾輪 ×1.15，範圍 [ZOOM_MIN, ZOOM_MAX]（px / 格）。y 軸為負（舞台 y 翻轉）。
+        UI.ZOOM_MIN=1.5
+        UI.ZOOM_MAX=40
         UI.wheelReact=function(eve){
-          if(eve.wheelDelta>0&& space.scale().x<5){
-            space.scale({x:space.scale().x+.5 , y:space.scale().y-.5})
-          }else if(eve.wheelDelta<0 && space.scale().x>1.5){
-            space.scale({x:space.scale().x-.5 , y:space.scale().y+.5})
-          }
-          console.log(space.scale().x,space.scale().y)
+          var s=space.scale().x
+          s*= eve.wheelDelta>0 ? 1.15 : 1/1.15
+          s=Math.max(UI.ZOOM_MIN, Math.min(UI.ZOOM_MAX, s))
+          space.scale({x:s, y:-s})
         }
        
         
