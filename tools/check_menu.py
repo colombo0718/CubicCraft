@@ -24,6 +24,10 @@ try:
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"http://localhost:{PORT}/index.html", wait_until="load")
+        for _ in range(5):   # 本機 http.server 偶爾 reset konva.js，沒載入就重新整理
+            if page.evaluate("typeof Konva") == "object": break
+            print("Konva not loaded, reloading...")
+            page.reload(wait_until="load")
         page.wait_for_timeout(1500)
 
         panel_hidden = lambda: page.evaluate("document.getElementById('menu-panel').hidden")
@@ -39,10 +43,11 @@ try:
             info = page.evaluate("({name:game.craftName, n:craft.engineNames.length, mass:craft.mass, await:game.awaitInit})")
             print(f"\n[{name}] {info}")
             for k, eng in keys[name].items():
-                page.click("#menu-restart"); page.wait_for_timeout(300)
+                page.click("#menu-restart"); page.keyboard.press("Escape"); page.wait_for_timeout(300)  # 選單開著 = 暫停，要先關
                 page.keyboard.down(k); page.wait_for_timeout(500)
                 r = page.evaluate(f"({{spd:craft.spd, w:craft.rotaVelo, fire:craft.find('.{eng}')[0].visible()}})")
                 page.keyboard.up(k)
+                page.keyboard.press("Escape")  # 重新打開選單，給下一輪操作
                 moved = r["spd"] > 0.5 or abs(r["w"]) > 0.5
                 print(f"  key {k}→{eng:7s} spd={r['spd']:7.2f} ω={r['w']:8.2f} fire={r['fire']}  {'OK' if moved and r['fire'] else 'NO RESPONSE'}")
 
@@ -53,7 +58,7 @@ try:
             print("[route]", r)
 
         # uppercase key should still work (Shift / CapsLock)
-        page.click("#menu-crafts button:text-is('kernal')"); page.click("#menu-restart"); page.wait_for_timeout(300)
+        page.click("#menu-crafts button:text-is('kernal')"); page.click("#menu-restart"); page.keyboard.press("Escape"); page.wait_for_timeout(300)
         page.keyboard.down("Shift"); page.keyboard.down("W"); page.wait_for_timeout(400)
         spd = page.evaluate("craft.spd"); page.keyboard.up("W"); page.keyboard.up("Shift")
         print("\nShift+W speed:", round(spd, 2), "OK" if spd > 0.5 else "NO RESPONSE")

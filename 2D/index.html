@@ -64,6 +64,24 @@
       #menu-panel .m-title{ color: #0aa; margin-top: .4em; letter-spacing: .1em; }
       #menu-panel .m-note{ color: #0aa; font-size: .9em; }
 
+      #pause{
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        padding: .8em 2em;
+        text-align: center;
+        font-family: monospace;
+        color: #0ff;
+        background-color: rgba(0,17,17,0.85);
+        border: 1px solid #0ff;
+        border-radius: 4px;
+        pointer-events: none;
+      }
+      #pause[hidden]{ display: none; }
+      #pause .p-title{ font-size: 1.6em; letter-spacing: .3em; }
+      #pause .p-hint{ font-size: .85em; color: #0aa; margin-top: .4em; }
+
       #keypad{
         position: absolute;
         left: 12px;
@@ -115,8 +133,19 @@
         <div id="menu-craft-info" class="m-note"></div>
         <div class="m-title">ROUTE</div>
         <div id="menu-routes"></div>
+        <div class="m-title">CORE LOGO</div>
+        <div>
+          <button id="menu-logo-pick">選擇圖片…</button>
+          <button id="menu-logo-clear">清除</button>
+          <input type="file" id="menu-logo-file" accept="image/*" hidden>
+        </div>
         <button id="menu-restart">↻ Restart</button>
       </div>
+    </div>
+
+    <div id="pause" hidden>
+      <div class="p-title">PAUSED</div>
+      <div class="p-hint">Esc 繼續</div>
     </div>
 
     <div id="keypad">
@@ -137,8 +166,38 @@
         comX/=craft.mass; comY/=craft.mass
         craft.offsetX(comX); craft.offsetY(comY)
 
-        // Block rendering
+        // ── 部件辨識 ─────────────────────────────────────────────
+        // 目前由既有資料推導（之後會由外部 AI 產生的結構指令取代）：
+        //   核心   = 以原點為中心的 3×3 方塊
+        //   推進器 = 每顆引擎佔 e.len 格，從引擎點起沿推力方向 u 往機體內延伸
+        //            u = -(cos, sin)(dir·90°)；引擎點是最外一格再往外一格的中心
+        //   其餘方塊 = 結構件，維持原本的方塊畫法
+        // 畫面只是呈現，物理仍把每個方塊當成等質量的質點（見 physics.worker.js）。
+        var has={}
+        for(var i=0;i<model.unite.length;i++) has[model.unite[i].x+','+model.unite[i].y]=true
+        var covered={}, coreOk=true
+        for(var cx=-1;cx<=1;cx++) for(var cy=-1;cy<=1;cy++) if(!has[cx+','+cy]) coreOk=false
+        if(coreOk){ for(var cx=-1;cx<=1;cx++) for(var cy=-1;cy<=1;cy++) covered[cx+','+cy]=true }
+
+        var thrusters=[], artOf={}
+        for(var i=0;i<model.engines.length;i++){
+          var e=model.engines[i], a=0.5*Math.PI*e.dir
+          var ux=-Math.round(Math.cos(a))||0, uy=-Math.round(Math.sin(a))||0
+          var cells=[], ok=true
+          for(var k=1;k<=e.len;k++){
+            var key=(e.x+k*ux)+','+(e.y+k*uy)
+            if(!has[key]||covered[key]) ok=false
+            cells.push(key)
+          }
+          if(ok){ // 資料對得上才畫推進器外觀；對不上就退回原本的方塊
+            for(var j=0;j<cells.length;j++) covered[cells[j]]=true
+            thrusters.push({e:e,ux:ux,uy:uy}); artOf[e.name]={ux:ux,uy:uy}
+          }
+        }
+
+        // 結構件（含沒對上部件的方塊）：原樣
         for(var i=0;i<model.unite.length;i++){
+          if(covered[model.unite[i].x+','+model.unite[i].y]) continue
           craft.add(new Konva.Rect({
             x:model.unite[i].x, y:model.unite[i].y,
             offsetX:.5, offsetY:.5,
@@ -148,12 +207,80 @@
           }))
         }
 
-        // Engine flame rendering
+        // 推進器：向量外觀，長度 = e.len 格（可程式化延展）。
+        // 區域座標 x 軸 = 推力方向，x=0.5 是噴口外緣，x=len+0.5 是尾端；佔用範圍剛好是 len 格。
+        var buildThruster=function(e,ux,uy){
+          var n=e.len, L=n+0.5
+          var g=new Konva.Group({ name:'thr-'+e.name, x:e.x, y:e.y, rotation:Math.atan2(uy,ux)*180/Math.PI })
+          // 本體（噴口鐘形之後的部分），每格一節
+          g.add(new Konva.Rect({ x:1.0, y:-.34, width:L-1.0, height:.68, cornerRadius:.06,
+            fill:'#2b3a4a', stroke:'#77ffee', strokeWidth:.06 }))
+          for(var k=1;k<n;k++){
+            g.add(new Konva.Line({ points:[k+.5,-.34, k+.5,.34], stroke:'#77ffee', strokeWidth:.04 }))
+          }
+          // 噴口鐘形：外緣加寬
+          g.bell=new Konva.Line({ points:[.5,-.46, 1.0,-.3, 1.0,.3, .5,.46], closed:true,
+            fill:'#556677', stroke:'#77ffee', strokeWidth:.06 })
+          g.add(g.bell)
+          // 噴口邊緣（噴火時變亮）
+          g.rim=new Konva.Line({ points:[.5,-.46, .5,.46], stroke:'#ffaa44', strokeWidth:.1, lineCap:'round' })
+          g.add(g.rim)
+          // 推力方向箭頭：高對比，畫在最上層
+          var cxm=(1.0+L)/2
+          g.add(new Konva.Line({ points:[cxm-.12,-.16, cxm+.12,0, cxm-.12,.16],
+            stroke:'#ffee00', strokeWidth:.07, lineCap:'round', lineJoin:'round' }))
+          return g
+        }
+        craft._thr={}
+        for(var i=0;i<thrusters.length;i++){
+          var th=buildThruster(thrusters[i].e, thrusters[i].ux, thrusters[i].uy)
+          craft._thr[thrusters[i].e.name]=th
+          craft.add(th)
+        }
+
+        // 核心：3×3 圓角方形（四角半徑 0.5 格），中央可換 logo
+        var logoGroup=null
+        if(coreOk){
+          var core=new Konva.Group({ name:'core' })
+          core.add(new Konva.Rect({ x:-1.5, y:-1.5, width:3, height:3, cornerRadius:.5,
+            fill:'#10202b', stroke:'#00ffff', strokeWidth:.1 }))
+          core.add(new Konva.Rect({ x:-1.3, y:-1.3, width:2.6, height:2.6, cornerRadius:.32,
+            fill:'#0b2a33', stroke:'#00aaaa', strokeWidth:.04 }))
+          // 舞台的 y 軸是翻轉的（scale y 為負），logo 要再翻一次才不會上下顛倒
+          logoGroup=new Konva.Group({ name:'logo', scaleY:-1 })
+          core.add(logoGroup)
+          craft.add(core)
+        }
+
+        // 沒有指定 logo 時的預設圖樣：等角立方體
+        var defaultEmblem=function(){
+          var R=.75, h=.866*R
+          logoGroup.add(new Konva.Line({ points:[0,-R, h,-R/2, 0,0, -h,-R/2], closed:true,
+            fill:'rgba(0,255,255,.25)', stroke:'#00ffff', strokeWidth:.07, lineJoin:'round' }))
+          logoGroup.add(new Konva.Line({ points:[0,-R, h,-R/2, h,R/2, 0,R, -h,R/2, -h,-R/2], closed:true,
+            stroke:'#00ffff', strokeWidth:.07, lineJoin:'round' }))
+          logoGroup.add(new Konva.Line({ points:[0,0, 0,R], stroke:'#00ffff', strokeWidth:.07, lineCap:'round' }))
+          logoGroup.add(new Konva.Line({ points:[0,0, h,R/2], stroke:'#00ffff', strokeWidth:.07, lineCap:'round' }))
+        }
+        craft.setLogo=function(url){
+          if(!logoGroup) return
+          logoGroup.destroyChildren()
+          if(!url){ defaultEmblem(); return }
+          var img=new Image()
+          img.onload=function(){
+            var sc=1.9/Math.max(img.width,img.height), w=img.width*sc, h=img.height*sc
+            logoGroup.add(new Konva.Image({ image:img, x:-w/2, y:-h/2, width:w, height:h }))
+          }
+          img.onerror=function(){ defaultEmblem() }
+          img.src=url
+        }
+
+        // Engine flame rendering（有推進器外觀時，火焰從噴口外緣起算）
         for(var i=0;i<model.engines.length;i++){
-          var e=model.engines[i]
+          var e=model.engines[i], art=artOf[e.name]
           craft.add(new Konva.Line({
             id:'fire', name:e.name,
-            x:e.x, y:e.y,
+            x:e.x+(art?.5*art.ux:0), y:e.y+(art?.5*art.uy:0),
             points:[0,0, e.len/2,.4, 1.5*e.len,0, e.len/2,-.4],
             fill:'#f00', stroke:'black', strokeWidth:0,
             rotation:90*e.dir, closed:true, visible:false
@@ -163,6 +290,8 @@
         craft.jet=function(name,onoff){
           var found=craft.find('.'+name)
           if(found.length>=1) found[0].visible(!!onoff)
+          var t=craft._thr[name]
+          if(t){ t.rim.stroke(onoff?'#ffffff':'#ffaa44'); t.bell.fill(onoff?'#8aa0b8':'#556677') }
         }
         craft._engines=craft.find('#fire')
         craft.engineNames=model.engines.map(function(e){ return e.name })
@@ -170,6 +299,8 @@
         // Physics state — updated each step by Worker message handler
         craft.velocity={x:0,y:0}
         craft.spd=0; craft.fac=90; craft.vag=0; craft.rotaVelo=0
+
+        craft.setLogo((typeof game!=='undefined' && game.logo) || null)
 
         return craft
       }
@@ -463,6 +594,9 @@
       game.progress=0
       game.craftName='kernal'
       game.routeName='route 2'
+      game.logo=null       // 核心上的 logo（圖片 data URL），存在 localStorage
+      try{ game.logo=localStorage.getItem('cc.logo') }catch(e){}
+      game.paused=false    // 選單開著時為 true（RR 的暫停另用 game.rr.paused）
       game.awaitInit=false // 換機體後，等 Worker 回 initAck 之前忽略舊機體的 state
 
       game.init=function(){
@@ -532,7 +666,7 @@
         var on = {}
         if(game.rr.active){
           if(!(game.rr.paused || game.rr.done)) on = game.rr.currentJets
-        } else {
+        } else if(!game.paused){
           var keys = DEFAULT_KEYS[game.craftName]
           for(var k in keys){ if(UI.isPress(k)) on[keys[k]] = true }
         }
@@ -744,7 +878,7 @@
         // 左下角按鍵面板：只列出目前機體有用到的鍵，相對位置照鍵盤排列，按下時變色。
         // 也可以用滑鼠 / 觸控按（寫進 UI.keyState，與實體鍵盤同一條路）。
         var KB_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl;', 'zxcvbnm,./']
-        var KB_OFFSET = [0, 0.5, 0.75, 1.25] // 每列相對數字列的錯位（以一個鍵寬為單位）
+        var KB_OFFSET = [0, 0, 0, 0] // 各列不錯位：同一欄上下對齊（W 在 S 正上方）。要仿真實鍵盤的斜排改成 [0, .5, .75, 1.25]
         var KEY_UNIT = 50                    // 鍵距（46px 鍵 + 4px 間隙）
         var elPad = document.getElementById('keypad-keys')
 
@@ -784,14 +918,48 @@
           })
         }
 
+        // 選單開著 = 暫停：不再送 step，引擎視為全關；中央顯示 PAUSED 框
+        var elPause = document.getElementById('pause')
         game.menuToggle = function(){
           if(game.rr.active) return
           elPanel.hidden = !elPanel.hidden
+          game.paused = !elPanel.hidden
+          elPause.hidden = elPanel.hidden
         }
         game.menuHide = function(){
+          game.paused = false
+          elPause.hidden = true
           elPanel.hidden = true
           document.getElementById('menu').style.display = 'none'
           document.getElementById('keypad').style.display = 'none' // RR 期間不是鍵盤在控制
+        }
+
+        // 核心 logo：選一張圖，縮成 128px 以內存進 localStorage（key: cc.logo）
+        game.setLogo = function(url){
+          game.logo = url || null
+          try{ if(url) localStorage.setItem('cc.logo', url); else localStorage.removeItem('cc.logo') }catch(e){}
+          craft.setLogo(game.logo)
+        }
+        var elLogoFile = document.getElementById('menu-logo-file')
+        document.getElementById('menu-logo-pick').onclick = function(){ elLogoFile.click(); this.blur() }
+        document.getElementById('menu-logo-clear').onclick = function(){ game.setLogo(null); this.blur() }
+        elLogoFile.onchange = function(){
+          var f = this.files && this.files[0]
+          this.value = ''
+          if(!f) return
+          var rd = new FileReader()
+          rd.onload = function(){
+            var im = new Image()
+            im.onload = function(){
+              var S = 128, cv = document.createElement('canvas')
+              cv.width = cv.height = S
+              var sc = Math.min(S/im.width, S/im.height), w = im.width*sc, h = im.height*sc
+              cv.getContext('2d').drawImage(im, (S-w)/2, (S-h)/2, w, h)
+              game.setLogo(cv.toDataURL('image/png'))
+            }
+            im.src = rd.result
+          }
+          rd.readAsDataURL(f)
         }
 
         document.getElementById('menu-toggle').onclick = function(){ game.menuToggle(); this.blur() }
@@ -807,7 +975,7 @@
           game.flash()
           game.renderFrame()
           field.draw()
-          physicsWorker.postMessage({type:'step'})
+          if(!game.paused) physicsWorker.postMessage({type:'step'})
           requestAnimationFrame(loop)
         }
         requestAnimationFrame(loop)

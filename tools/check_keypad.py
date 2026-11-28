@@ -10,11 +10,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent / "2D"
 OUT = pathlib.Path(__file__).resolve().parent
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8771), functools.partial(Q, directory=str(ROOT)))
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8773), functools.partial(Q, directory=str(ROOT)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl;', 'zxcvbnm,./']
-OFFS = [0, 0.5, 0.75, 1.25]
+OFFS = [0, 0, 0, 0]   # 各列不錯位，同一欄上下對齊（W 在 S 正上方）
 def pos(k):
     for r, row in enumerate(ROWS):
         if k in row: return OFFS[r] + row.index(k), r
@@ -31,7 +31,11 @@ with sync_playwright() as pw:
     errs = []
     p.on("pageerror", lambda e: (errs.append(str(e)), print("PAGEERROR", e)))
     p.on("console", lambda m: print("console", m.type, m.text) if m.type == "error" else None)
-    p.goto("http://localhost:8771/index.html", wait_until="load")
+    p.goto("http://localhost:8773/index.html", wait_until="load")
+    for _ in range(5):   # 本機 http.server 偶爾 reset konva.js 的連線，沒載入就重新整理
+        if p.evaluate("typeof Konva") == "object": break
+        print("Konva not loaded, reloading...")
+        p.reload(wait_until="load")
     p.wait_for_timeout(1200)
     print("ready:", p.evaluate("typeof Konva + ' / ' + (typeof game !== 'undefined' && typeof game.menuRefresh)"))
     keys = p.evaluate("DEFAULT_KEYS")
@@ -65,6 +69,7 @@ with sync_playwright() as pw:
 
     # 滑鼠按按鈕：機體要動、放開要停
     p.click("#menu-restart"); p.wait_for_timeout(300)
+    p.keyboard.press("Escape"); p.wait_for_timeout(200)   # 選單開著 = 暫停，要先關掉
     btn = p.locator(".kkey", has_text="D").first
     bb = btn.bounding_box()
     p.mouse.move(bb["x"] + 20, bb["y"] + 20); p.mouse.down(); p.wait_for_timeout(500)
