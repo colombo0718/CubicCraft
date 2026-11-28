@@ -17,12 +17,16 @@
 
 ## 2D 版功能擴充
 
-- [ ] 啟用 `double` 機體並接入遊戲選單
-- [ ] 啟用 `fighter` 機體並接入遊戲選單
+- [x] 啟用 `double` 機體並接入遊戲選單（左上 ☰ Menu / Esc；鍵位暫定，待按鍵編輯系統取代）
+- [x] 啟用 `fighter` 機體並接入遊戲選單
+- [ ] 按鍵控制編輯系統（互斥按鍵，見 `docs/按鍵控制編輯系統.md`）
+  > 取代選單目前寫死的 `DEFAULT_KEYS`；RR 的 actionInfo 也要改成從綁定清單動態產生
+- [ ] RR 模式下支援 kernal 以外的機體
+  > 目前 RR 期間選單隱藏並鎖定 kernal，因為 actionInfo / RR_ACTIONS 只對應 4 顆引擎
 - [ ] 實作 `Missile` 機體（手稿第零階段提到，目前未做）
 - [ ] 加入重力場（環境向量 g，可調強度）
 - [ ] 加入地形/邊界碰撞偵測
-- [ ] 賽道選擇 UI（route_1 / route_2 / 更多）
+- [x] 賽道選擇 UI（route 1 / route 2 / sample；更多賽道待補）
 - [ ] 機體半徑 R 動態縮放 checkpoint 容忍範圍（手稿設計）
 - [ ] 軌跡尾（tail line）視覺效果
 - [ ] 引擎火光（PointLight 效果，2D 版用發光粒子模擬）

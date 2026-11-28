@@ -107,7 +107,8 @@ RR → CC: pause / accel
 ## 已知問題 / Quirks
 
 - 3D 版依賴多個外部 CDN（`blockly-demo.appspot.com`、`ajax.googleapis.com`），長期可用性存疑
-- 2D 版目前 `double` 和 `fighter` 機體在 CraftData.js 中有定義，但 index.html 裡被註解掉
+- 2D 版有左上角選單（☰ Menu / Esc）可切換機體（kernal / double / fighter）與賽道（route 1 / route 2 / sample）；double、fighter 的鍵位是暫定值（`DEFAULT_KEYS`）
+- RR 連線（收到 `questInfo`）後選單隱藏、機體鎖定 kernal，因為 RR 動作宣告目前只對應 4 顆引擎
 - 手稿提到的第四款機體 `Missile` 尚未實作
 - 2D 版目前無重力場、無碰撞偵測
 

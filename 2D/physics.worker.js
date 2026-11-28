@@ -77,6 +77,7 @@ self.onmessage = async function(event) {
   await ready; // init 前到達的訊息依序等候（await 同一個 promise，順序不變）
   if (msg.type==='init') {
     initBody(msg.craftData);
+    postMessage({type:'initAck'});
   }
   else if (msg.type==='step') { doStep(); }
   else if (msg.type==='setEngines') { active = msg.engines; }

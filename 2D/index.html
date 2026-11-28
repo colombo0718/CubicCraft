@@ -28,6 +28,41 @@
         border: 1px solid #0ff;
         border-radius: 4px;
       }
+
+      #menu{
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        font-family: monospace;
+        font-size: .85em;
+        color: #0ff;
+        user-select: none;
+      }
+      #menu button{
+        font-family: inherit;
+        font-size: inherit;
+        color: #0ff;
+        background-color: rgba(0,17,17,0.75);
+        border: 1px solid #0ff;
+        border-radius: 4px;
+        padding: .2em .6em;
+        margin: 0 .3em .3em 0;
+        cursor: pointer;
+      }
+      #menu button:hover{ background-color: rgba(0,60,60,0.9); }
+      #menu button.on{ background-color: #0ff; color: #001111; }
+      #menu-panel{
+        margin-top: .4em;
+        width: 260px;
+        padding: .5em .7em;
+        line-height: 1.6;
+        background-color: rgba(0,17,17,0.75);
+        border: 1px solid #0ff;
+        border-radius: 4px;
+      }
+      #menu-panel[hidden]{ display: none; }
+      #menu-panel .m-title{ color: #0aa; margin-top: .4em; letter-spacing: .1em; }
+      #menu-panel .m-note{ color: #0aa; font-size: .9em; }
     </style>
   </head>
   <body>
@@ -35,6 +70,20 @@
 
     <div id="log">
       <div id="log-text"></div>
+    </div>
+
+    <div id="menu">
+      <button id="menu-toggle">☰ Menu (Esc)</button>
+      <div id="menu-panel" hidden>
+        <div class="m-title">CRAFT</div>
+        <div id="menu-crafts"></div>
+        <div id="menu-craft-info" class="m-note"></div>
+        <div class="m-title">ROUTE</div>
+        <div id="menu-routes"></div>
+        <div class="m-title">KEYS</div>
+        <div id="menu-keys" class="m-note"></div>
+        <button id="menu-restart">↻ Restart</button>
+      </div>
     </div>
 
     <script> 
@@ -78,6 +127,7 @@
           if(found.length>=1) found[0].visible(!!onoff)
         }
         craft._engines=craft.find('#fire')
+        craft.engineNames=model.engines.map(function(e){ return e.name })
 
         // Physics state — updated each step by Worker message handler
         craft.velocity={x:0,y:0}
@@ -340,8 +390,9 @@
         UI.keyReact=function(eve){
           // if(UI.keyState['q']==null){}
           // console.log(eve.type,eve.key)
-          if(eve.type=='keydown'){UI.keyState[eve.key]=true;}
-          if(eve.type=='keyup'){UI.keyState[eve.key]=false;}
+          var k=eve.key.toLowerCase() // 大寫鎖定 / Shift 下 key 會變 'W'，統一成小寫
+          if(eve.type=='keydown'){UI.keyState[k]=true;}
+          if(eve.type=='keyup'){UI.keyState[k]=false;}
         }
         UI.keyState={
           // 'a':false,'b':false,'c':false,
@@ -366,6 +417,9 @@
       game={}
       game.time=0
       game.progress=0
+      game.craftName='kernal'
+      game.routeName='route 2'
+      game.awaitInit=false // 換機體後，等 Worker 回 initAck 之前忽略舊機體的 state
 
       game.init=function(){
 
@@ -422,22 +476,29 @@
       }
 
       // Visual jet update only — physics runs in Worker
+      // 暫定鍵位（各鍵獨立、可同時按，行為與原本 kernal 的 WASD 相同）。
+      // double / fighter 的鍵位是佔位用，之後由「按鍵控制編輯系統」（docs/）取代。
+      var DEFAULT_KEYS = {
+        kernal:  { w:'up', s:'down', a:'left', d:'right' },
+        double:  { q:'fLeft', e:'fRight', a:'bLeft', d:'bRight' },
+        fighter: { w:'Major', q:'ml', e:'mr', a:'Left', d:'Right', z:'bl', c:'br', j:'ol', l:'or' }
+      }
+
       game.flash = function(){
-        var up, down, left, right
+        var on = {}
         if(game.rr.active){
-          if(game.rr.paused || game.rr.done){
-            up=down=left=right=false
-          } else {
-            var a=game.rr.currentJets
-            up=a.up; down=a.down; left=a.left; right=a.right
-          }
+          if(!(game.rr.paused || game.rr.done)) on = game.rr.currentJets
         } else {
-          up=!!UI.isPress('w'); down=!!UI.isPress('s')
-          left=!!UI.isPress('a'); right=!!UI.isPress('d')
+          var keys = DEFAULT_KEYS[game.craftName]
+          for(var k in keys){ if(UI.isPress(k)) on[keys[k]] = true }
         }
-        physicsWorker.postMessage({type:'setEngines', engines:{up:up,down:down,left:left,right:right}})
-        craft.jet('up',up); craft.jet('down',down)
-        craft.jet('left',left); craft.jet('right',right)
+        var state = {}
+        for(var i=0;i<craft.engineNames.length;i++){
+          var n = craft.engineNames[i]
+          state[n] = !!on[n]
+          craft.jet(n, state[n])
+        }
+        physicsWorker.postMessage({type:'setEngines', engines:state})
       }
 
       game.init()
@@ -487,6 +548,8 @@
         if(msg.type === 'questInfo'){
           game.rr.active = true
           game.rr.sessionId = msg.sessionId
+          game.menuHide() // RR 的動作宣告目前只對應 kernal，RR 期間鎖定機體
+          if(game.craftName !== 'kernal') game.switchCraft('kernal')
           game.rr.reset()
           window.parent.postMessage({
             type:'gameInfo',
@@ -529,7 +592,8 @@
 
       physicsWorker.onmessage = function(event){
         var msg = event.data
-        if(msg.type !== 'state') return
+        if(msg.type === 'initAck' || msg.type === 'resetAck'){ game.awaitInit = false; return }
+        if(msg.type !== 'state' || game.awaitInit) return
 
         // Update craft visual state from Worker physics output
         craft.x(msg.x); craft.y(msg.y)
@@ -560,6 +624,93 @@
           if(game.rr.stepCount >= game.rr.maxSteps) game.rr.done = true
         }
       }
+
+      // ── Menu: 切換機體 / 賽道 ────────────────────────────────────────
+      ;(function(){
+        var CRAFTS = { kernal:kernal, double:double, fighter:fighter }
+        var ROUTES = { 'route 1':route_1, 'route 2':route_2, 'sample':route_sample }
+
+        var elPanel  = document.getElementById('menu-panel')
+        var elCrafts = document.getElementById('menu-crafts')
+        var elRoutes = document.getElementById('menu-routes')
+        var elInfo   = document.getElementById('menu-craft-info')
+        var elKeys   = document.getElementById('menu-keys')
+
+        // 非 RR 的重來：Worker 歸零 + 視覺歸零；ack 前忽略舊的 state
+        game.resetRun = function(){
+          game.awaitInit = true
+          physicsWorker.postMessage({type:'reset'})
+          game.resetVisual()
+        }
+        game.resetVisual = function(){
+          craft.x(0); craft.y(0); craft.rotation(0)
+          craft.fac=90; craft.vag=0; craft.spd=0
+          craft.velocity={x:0,y:0}; craft.rotaVelo=0
+          for(var i=0;i<runway.checkpoint.length;i++) runway.checkpoint[i].visible(true)
+          game.progress=0; game.time=0
+          runway._guideCp=-1
+        }
+
+        game.switchCraft = function(name){
+          var model = CRAFTS[name]
+          if(!model) return
+          craft.destroy()
+          craft = buildCraft(model)
+          field.add(craft)
+          game.craftName = name
+          game.awaitInit = true
+          physicsWorker.postMessage({type:'init', craftData:model}) // 重建剛體，狀態歸零
+          game.resetVisual()
+          game.menuRefresh()
+        }
+
+        game.switchRoute = function(name){
+          var route = ROUTES[name]
+          if(!route) return
+          runway.destroy()
+          runway = buildRunway(route)
+          field.add(runway)
+          runway.zIndex(1) // plane 之上、craft 之下
+          game.routeName = name
+          game.resetRun()
+          game.menuRefresh()
+        }
+
+        function fillButtons(container, names, current, onPick){
+          container.innerHTML = ''
+          names.forEach(function(n){
+            var b = document.createElement('button')
+            b.textContent = n
+            if(n === current) b.className = 'on'
+            b.onclick = function(){ if(!game.rr.active) onPick(n); b.blur() } // blur：避免空白鍵/Enter 重複觸發按鈕
+            container.appendChild(b)
+          })
+        }
+
+        game.menuRefresh = function(){
+          fillButtons(elCrafts, Object.keys(CRAFTS), game.craftName, game.switchCraft)
+          fillButtons(elRoutes, Object.keys(ROUTES), game.routeName, game.switchRoute)
+          elInfo.textContent = 'mass '+craft.mass+' · engines '+craft.engineNames.length
+          var map = DEFAULT_KEYS[game.craftName]
+          elKeys.textContent = Object.keys(map).map(function(k){ return k.toUpperCase()+'→'+map[k] }).join('  ')
+            + (game.craftName === 'kernal' ? '' : '  (暫定鍵位)')
+        }
+
+        game.menuToggle = function(){
+          if(game.rr.active) return
+          elPanel.hidden = !elPanel.hidden
+        }
+        game.menuHide = function(){
+          elPanel.hidden = true
+          document.getElementById('menu').style.display = 'none'
+        }
+
+        document.getElementById('menu-toggle').onclick = function(){ game.menuToggle(); this.blur() }
+        document.getElementById('menu-restart').onclick = function(){ if(!game.rr.active) game.resetRun(); this.blur() }
+        document.addEventListener('keydown', function(eve){ if(eve.key === 'Escape') game.menuToggle() })
+
+        game.menuRefresh()
+      })()
 
       // main rAF loop: jet visuals + render only (physics is in Worker)
       ;(function(){
