@@ -79,16 +79,39 @@ with sync_playwright() as pw:
         check(f"[{name}] white bricks unchanged: {r['bricks']} drawn = {r['cells']} - 9 core - {r['thrCells']} thruster",
               r["bricks"] == r["cells"] - 9 - r["thrCells"])
         check(f"[{name}] physics mass unchanged ({r['mass']} = {r['cells']} cells)", r["mass"] == r["cells"])
+        strokes = p.evaluate("[...new Set(craft.find(n => n.className === 'Line' || n.className === 'Rect').filter(n => n.strokeWidth() > 0 && n.stroke()).map(n => n.stroke()))]")
+        check(f"[{name}] every outline/line on the craft is black (found: {strokes})", len(strokes) > 0 and set(strokes) <= {'#000000', 'black'})
         p.keyboard.press("Escape"); p.wait_for_timeout(200)
         p.screenshot(path=str(OUT / f"2026-11-29_parts_{name}.png"))
 
     # thruster glow follows the engine
     if p.evaluate("document.getElementById('menu-panel').hidden"): p.click("#menu-toggle")
     p.click("#menu-crafts button:text-is('kernal')"); p.wait_for_timeout(300)
-    p.evaluate("craft.jet('up', true)")
-    check("rim turns white when the engine fires", p.evaluate("craft._thr.up.rim.stroke()") == "#ffffff")
-    p.evaluate("craft.jet('up', false)")
-    check("rim returns to orange when it stops", p.evaluate("craft._thr.up.rim.stroke()") == "#ffaa44")
+    # 同一次呼叫內同步檢查：遊戲每一幀的 flash() 會把噴火狀態依按鍵重設，分兩次呼叫會有時序問題
+    glow = p.evaluate("""() => {
+      craft.jet('up', true);  const on = craft._thr.up.rim.fill();
+      craft.jet('up', false); const off = craft._thr.up.rim.fill();
+      return [on, off];
+    }""")
+    check("rim turns white when the engine fires", glow[0] == "#ffffff")
+    check("rim returns to yellow when it stops", glow[1] == "#ffee00")
+
+    # 填色要高彩度：背景是深色、邊線是黑色，機體內部的填色靠彩度才看得清楚
+    import colorsys
+    fills = p.evaluate("""() => {
+      const out = [];
+      for (const n of craft.find(n => n.className === 'Line' || n.className === 'Rect')) {
+        const inLogo = n.findAncestor('.logo'), inFlame = n.id() === 'fire';
+        if (n.fill() && !inLogo && !inFlame) out.push(n.fill());
+      }
+      return [...new Set(out)];
+    }""")
+    def sat(c):
+        c = c.lstrip('#'); c = ''.join(ch * 2 for ch in c) if len(c) == 3 else c
+        r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        return colorsys.rgb_to_hsv(r, g, b)
+    low = [c for c in fills if sat(c)[1] < 0.8]
+    check(f"craft fills are high-saturation (S>=0.8): {fills}; low: {low}", len(fills) > 0 and not low)
 
     # length is parametric: build a longer thruster directly
     longer = p.evaluate("""() => {

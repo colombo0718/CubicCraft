@@ -213,22 +213,23 @@
           var n=e.len, L=n+0.5
           var g=new Konva.Group({ name:'thr-'+e.name, x:e.x, y:e.y, rotation:Math.atan2(uy,ux)*180/Math.PI })
           // 本體（噴口鐘形之後的部分），每格一節
+          // 機體上的線一律黑色（與方塊的黑色邊線一致）；青色是介面（UI）的色調，不用在機體上
           g.add(new Konva.Rect({ x:1.0, y:-.34, width:L-1.0, height:.68, cornerRadius:.06,
-            fill:'#2b3a4a', stroke:'#77ffee', strokeWidth:.06 }))
+            fill:'#ff00ff', stroke:'#000000', strokeWidth:.05 }))
           for(var k=1;k<n;k++){
-            g.add(new Konva.Line({ points:[k+.5,-.34, k+.5,.34], stroke:'#77ffee', strokeWidth:.04 }))
+            g.add(new Konva.Line({ points:[k+.5,-.34, k+.5,.34], stroke:'#000000', strokeWidth:.04 }))
           }
           // 噴口鐘形：外緣加寬
           g.bell=new Konva.Line({ points:[.5,-.46, 1.0,-.3, 1.0,.3, .5,.46], closed:true,
-            fill:'#556677', stroke:'#77ffee', strokeWidth:.06 })
+            fill:'#ff7a00', stroke:'#000000', strokeWidth:.05 })
           g.add(g.bell)
-          // 噴口邊緣（噴火時變亮）
-          g.rim=new Konva.Line({ points:[.5,-.46, .5,.46], stroke:'#ffaa44', strokeWidth:.1, lineCap:'round' })
+          // 噴口邊緣（填色的細條，不是線；噴火時變亮）
+          g.rim=new Konva.Rect({ x:.44, y:-.46, width:.12, height:.92, fill:'#ffee00', stroke:'#000000', strokeWidth:.03 })
           g.add(g.rim)
-          // 推力方向箭頭：高對比，畫在最上層
+          // 推力方向箭頭：黑色，畫在最上層
           var cxm=(1.0+L)/2
           g.add(new Konva.Line({ points:[cxm-.12,-.16, cxm+.12,0, cxm-.12,.16],
-            stroke:'#ffee00', strokeWidth:.07, lineCap:'round', lineJoin:'round' }))
+            stroke:'#000000', strokeWidth:.07, lineCap:'round', lineJoin:'round' }))
           return g
         }
         craft._thr={}
@@ -243,9 +244,9 @@
         if(coreOk){
           var core=new Konva.Group({ name:'core' })
           core.add(new Konva.Rect({ x:-1.5, y:-1.5, width:3, height:3, cornerRadius:.5,
-            fill:'#10202b', stroke:'#00ffff', strokeWidth:.1 }))
+            fill:'#ffd400', stroke:'#000000', strokeWidth:.06 }))
           core.add(new Konva.Rect({ x:-1.3, y:-1.3, width:2.6, height:2.6, cornerRadius:.32,
-            fill:'#0b2a33', stroke:'#00aaaa', strokeWidth:.04 }))
+            fill:'#ff8c00', stroke:'#000000', strokeWidth:.04 }))
           // 舞台的 y 軸是翻轉的（scale y 為負），logo 要再翻一次才不會上下顛倒
           logoGroup=new Konva.Group({ name:'logo', scaleY:-1 })
           core.add(logoGroup)
@@ -256,11 +257,11 @@
         var defaultEmblem=function(){
           var R=.75, h=.866*R
           logoGroup.add(new Konva.Line({ points:[0,-R, h,-R/2, 0,0, -h,-R/2], closed:true,
-            fill:'rgba(0,255,255,.25)', stroke:'#00ffff', strokeWidth:.07, lineJoin:'round' }))
+            fill:'#ffffff', stroke:'#000000', strokeWidth:.06, lineJoin:'round' }))
           logoGroup.add(new Konva.Line({ points:[0,-R, h,-R/2, h,R/2, 0,R, -h,R/2, -h,-R/2], closed:true,
-            stroke:'#00ffff', strokeWidth:.07, lineJoin:'round' }))
-          logoGroup.add(new Konva.Line({ points:[0,0, 0,R], stroke:'#00ffff', strokeWidth:.07, lineCap:'round' }))
-          logoGroup.add(new Konva.Line({ points:[0,0, h,R/2], stroke:'#00ffff', strokeWidth:.07, lineCap:'round' }))
+            stroke:'#000000', strokeWidth:.06, lineJoin:'round' }))
+          logoGroup.add(new Konva.Line({ points:[0,0, 0,R], stroke:'#000000', strokeWidth:.06, lineCap:'round' }))
+          logoGroup.add(new Konva.Line({ points:[0,0, h,R/2], stroke:'#000000', strokeWidth:.06, lineCap:'round' }))
         }
         craft.setLogo=function(url){
           if(!logoGroup) return
@@ -291,7 +292,7 @@
           var found=craft.find('.'+name)
           if(found.length>=1) found[0].visible(!!onoff)
           var t=craft._thr[name]
-          if(t){ t.rim.stroke(onoff?'#ffffff':'#ffaa44'); t.bell.fill(onoff?'#8aa0b8':'#556677') }
+          if(t){ t.rim.fill(onoff?'#ffffff':'#ffee00'); t.bell.fill(onoff?'#ffd000':'#ff7a00') }
         }
         craft._engines=craft.find('#fire')
         craft.engineNames=model.engines.map(function(e){ return e.name })
